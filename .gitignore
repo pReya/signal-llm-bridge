@@ -1,0 +1,16 @@
+# Secrets / local config
+.env
+
+# Runtime data from the bundled compose services
+signal-cli-config/   # contains the Signal account keys — never commit
+models/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

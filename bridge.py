@@ -19,9 +19,13 @@ import websockets
 
 SIGNAL_API = os.environ.get("SIGNAL_API", "http://localhost:8080").rstrip("/")
 SIGNAL_NUMBER = os.environ["SIGNAL_NUMBER"]  # e.g. +4917xxxxxxxx
-LLAMA_API = os.environ.get("LLAMA_API", "http://localhost:8081").rstrip("/")
-LLAMA_API_KEY = os.environ.get("LLAMA_API_KEY", "")
-MODEL = os.environ.get("MODEL", "default")  # llama-server ignores this unless started with multiple models
+# Any OpenAI-compatible backend: llama-server, Open WebUI, Ollama, ...
+# LLAMA_API/LLAMA_API_KEY are accepted as legacy spellings of LLM_API/LLM_API_KEY.
+LLM_API = (os.environ.get("LLM_API") or os.environ.get("LLAMA_API", "http://localhost:8081")).rstrip("/")
+LLM_API_KEY = os.environ.get("LLM_API_KEY") or os.environ.get("LLAMA_API_KEY", "")
+CHAT_PATH = os.environ.get("CHAT_PATH", "/v1/chat/completions")  # Open WebUI: /api/chat/completions
+EXTRA_BODY = json.loads(os.environ.get("EXTRA_BODY", "{}"))  # merged into the request, e.g. {"tool_ids": [...]}
+MODEL = os.environ.get("MODEL", "default")  # llama-server ignores this; Open WebUI/Ollama require it
 SYSTEM_PROMPT = os.environ.get(
     "SYSTEM_PROMPT",
     "You are a helpful assistant reachable via Signal. "
@@ -106,15 +110,16 @@ async def set_typing(client: httpx.AsyncClient, recipient: str, on: bool):
 
 
 async def complete(client: httpx.AsyncClient, messages: list[dict]) -> str:
-    headers = {"Authorization": f"Bearer {LLAMA_API_KEY}"} if LLAMA_API_KEY else {}
+    headers = {"Authorization": f"Bearer {LLM_API_KEY}"} if LLM_API_KEY else {}
     r = await client.post(
-        f"{LLAMA_API}/v1/chat/completions",
+        f"{LLM_API}{CHAT_PATH}",
         headers=headers,
         json={
             "model": MODEL,
             "messages": [{"role": "system", "content": SYSTEM_PROMPT}, *messages],
             "max_tokens": MAX_TOKENS,
             "temperature": TEMPERATURE,
+            **EXTRA_BODY,
         },
         timeout=httpx.Timeout(600, connect=10),
     )
@@ -136,7 +141,7 @@ async def handle(client: httpx.AsyncClient, chat_id: str, name: str, text: str):
         try:
             reply = await complete(client, list(history))
         except Exception as e:
-            log.exception("llama.cpp request failed")
+            log.exception("LLM request failed")
             history.pop()
             await set_typing(client, chat_id, False)
             await send_message(client, chat_id, f"[error] model request failed: {e}")

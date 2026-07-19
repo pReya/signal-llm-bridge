@@ -26,10 +26,14 @@ services:
     environment:
       - SIGNAL_API=http://signal-cli-rest-api:8080
       - SIGNAL_NUMBER=${SIGNAL_NUMBER}
-      - LLAMA_API=http://llama:8081
+      - LLM_API=http://llama:8081
       - GROUP_TRIGGER=!ai
+      # Open WebUI backend instead:
+      # - LLM_API=http://openwebui:3000
+      # - CHAT_PATH=/api/chat/completions
+      # - LLM_API_KEY=sk-...
+      # - MODEL=signal-assistant
       # - SYSTEM_PROMPT=You are ...
-      # - MODEL=default
       # - HISTORY_TURNS=20
       # - MAX_TOKENS=1024
       # - TEMPERATURE=0.7

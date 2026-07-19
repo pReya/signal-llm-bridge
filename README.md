@@ -45,7 +45,7 @@ docker compose up -d --build
 ```
 
 Already running signal-cli-rest-api and/or llama.cpp elsewhere? Delete those
-services from `docker-compose.yml` and set `SIGNAL_API`/`LLAMA_API` on the
+services from `compose.yaml` and set `SIGNAL_API`/`LLM_API` on the
 bridge service to the existing hosts.
 
 Without Docker:

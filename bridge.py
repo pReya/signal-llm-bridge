@@ -37,6 +37,7 @@ TEMPERATURE = float(os.environ.get("TEMPERATURE", "0.7"))
 GROUP_TRIGGER = os.environ.get("GROUP_TRIGGER", "!ai")  # empty string = answer every group message
 RECEIVE_MODE = os.environ.get("RECEIVE_MODE", "auto")  # auto | websocket | poll
 TEXT_MODE = os.environ.get("TEXT_MODE", "styled")  # styled = render *italic* **bold** `mono`
+MAX_MESSAGE_CHARS = int(os.environ.get("MAX_MESSAGE_CHARS", "1900"))  # Signal rejects ~2000+; longer replies are split
 NOTE_TO_SELF = os.environ.get("NOTE_TO_SELF", "true").lower() == "true"
 
 log = logging.getLogger("bridge")
@@ -95,7 +96,34 @@ async def send_message(client: httpx.AsyncClient, recipient: str, text: str):
             "text_mode": TEXT_MODE,
         },
     )
+    if r.is_error:
+        log.error("send to %s failed (%s): %s", recipient, r.status_code, r.text[:500])
     r.raise_for_status()
+
+
+def chunk_text(text: str, limit: int) -> list[str]:
+    """Split into <=limit chunks, preferring newline, then word boundaries."""
+    chunks = []
+    while len(text) > limit:
+        cut = text.rfind("\n", limit // 2, limit)
+        if cut == -1:
+            cut = text.rfind(" ", limit // 2, limit)
+        if cut == -1:
+            cut = limit
+        chunks.append(text[:cut].rstrip())
+        text = text[cut:].lstrip()
+    if text:
+        chunks.append(text)
+    return chunks
+
+
+async def send_reply(client: httpx.AsyncClient, recipient: str, text: str):
+    """Send text in Signal-sized chunks; log failures instead of raising."""
+    try:
+        for chunk in chunk_text(text, MAX_MESSAGE_CHARS):
+            await send_message(client, recipient, chunk)
+    except httpx.HTTPError:
+        log.exception("sending reply to %s failed", recipient)
 
 
 async def set_typing(client: httpx.AsyncClient, recipient: str, on: bool):
@@ -130,7 +158,7 @@ async def complete(client: httpx.AsyncClient, messages: list[dict]) -> str:
 async def handle(client: httpx.AsyncClient, chat_id: str, name: str, text: str):
     if text.strip().lower() == "!reset":
         histories.pop(chat_id, None)
-        await send_message(client, chat_id, "History cleared.")
+        await send_reply(client, chat_id, "History cleared.")
         return
 
     async with chat_locks[chat_id]:
@@ -144,11 +172,13 @@ async def handle(client: httpx.AsyncClient, chat_id: str, name: str, text: str):
             log.exception("LLM request failed")
             history.pop()
             await set_typing(client, chat_id, False)
-            await send_message(client, chat_id, f"[error] model request failed: {e}")
+            await send_reply(client, chat_id, f"[error] model request failed: {e}")
             return
+        if not reply:
+            reply = "[the model returned an empty reply]"
         history.append({"role": "assistant", "content": reply})
         await set_typing(client, chat_id, False)
-        await send_message(client, chat_id, reply)
+        await send_reply(client, chat_id, reply)
 
 
 def dispatch(client: httpx.AsyncClient, raw: str):
